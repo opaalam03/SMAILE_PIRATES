@@ -1,0 +1,9 @@
+.aistudio
+dist
+node_modules
+bun.lock
+.env
+.env.*
+!.env.example
+public/assets/aistudio/image_ab224c02.png
+public/assets/aistudio/image_061d5357.png
