@@ -1,0 +1,461 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() <= 160 &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCodeId(id) {
+      return id is string &&
+        id.size() >= 8 &&
+        id.size() <= 32 &&
+        id.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'arhamamiruddin88@guru.smk.belajar.id' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Schema & Boundary Checks)
+    // -------------------------------------------------------------------------
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'createdAt']) &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTopupConfig(data) {
+      return data.keys().hasAll([
+          'danaQrContent',
+          'danaQrImageUrl',
+          'danaAccountName',
+          'danaNumber',
+          'packagePriceLabel',
+          'adminWhatsapp',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'danaQrContent',
+          'danaQrImageUrl',
+          'danaAccountName',
+          'danaNumber',
+          'packagePriceLabel',
+          'adminWhatsapp',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        data.danaQrContent is string && data.danaQrContent.size() <= 500 &&
+        data.danaQrImageUrl is string && data.danaQrImageUrl.size() <= 350000 &&
+        data.danaAccountName is string && data.danaAccountName.size() <= 100 &&
+        data.danaNumber is string && data.danaNumber.size() <= 30 &&
+        data.packagePriceLabel is string && data.packagePriceLabel.size() <= 80 &&
+        data.adminWhatsapp is string && data.adminWhatsapp.size() <= 40 &&
+        data.updatedByUid is string && data.updatedByUid.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserEntitlement(data) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'demoSecondsUsed',
+          'unlockedPermanent',
+          'redeemedCode',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'demoSecondsUsed',
+          'unlockedPermanent',
+          'redeemedCode',
+          'unlockedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        data.demoSecondsUsed is number &&
+        data.demoSecondsUsed >= 0 &&
+        data.demoSecondsUsed <= 600 &&
+        data.unlockedPermanent is bool &&
+        data.redeemedCode is string && data.redeemedCode.size() <= 40 &&
+        (!('unlockedAt' in data) || data.unlockedAt == null || data.unlockedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUnlockCode(data) {
+      return data.keys().hasAll([
+          'code',
+          'status',
+          'batchLabel',
+          'amountRp',
+          'createdByUid',
+          'createdAt',
+          'usedByUid'
+        ]) &&
+        data.keys().hasOnly([
+          'code',
+          'status',
+          'batchLabel',
+          'amountRp',
+          'createdByUid',
+          'createdAt',
+          'usedByUid',
+          'usedAt',
+          'dispatchedToWa',
+          'dispatchedAt',
+          'dispatchedNote'
+        ]) &&
+        isValidCodeId(data.code) &&
+        (data.status == 'unused' || data.status == 'used') &&
+        data.batchLabel is string && data.batchLabel.size() <= 80 &&
+        data.amountRp is number && data.amountRp >= 0 && data.amountRp <= 100000000 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.usedByUid is string && data.usedByUid.size() <= 128 &&
+        (!('usedAt' in data) || data.usedAt == null || data.usedAt is timestamp) &&
+        (!('dispatchedToWa' in data) || data.dispatchedToWa is bool) &&
+        (!('dispatchedAt' in data) || data.dispatchedAt == null || data.dispatchedAt is timestamp) &&
+        (!('dispatchedNote' in data) || (data.dispatchedNote is string && data.dispatchedNote.size() <= 120));
+    }
+
+    function isValidTopupReport(data) {
+      return data.keys().hasAll([
+          'uid',
+          'userEmail',
+          'senderName',
+          'studentNickname',
+          'amountRp',
+          'paymentMethod',
+          'referenceNote',
+          'status',
+          'issuedCode',
+          'adminNote',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'userEmail',
+          'senderName',
+          'studentNickname',
+          'amountRp',
+          'paymentMethod',
+          'referenceNote',
+          'status',
+          'issuedCode',
+          'adminNote',
+          'createdAt',
+          'updatedAt',
+          'waSentAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.userEmail is string && data.userEmail.size() <= 160 &&
+        data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 100 &&
+        data.studentNickname is string && data.studentNickname.size() <= 60 &&
+        data.amountRp is number && data.amountRp >= 0 && data.amountRp <= 100000000 &&
+        (data.paymentMethod == 'DANA_QR' || data.paymentMethod == 'KODE_LANGSUNG') &&
+        data.referenceNote is string && data.referenceNote.size() <= 200 &&
+        (data.status == 'pending' || data.status == 'approved' || data.status == 'redeemed') &&
+        data.issuedCode is string && data.issuedCode.size() <= 40 &&
+        data.adminNote is string && data.adminNote.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('waSentAt' in data) || data.waSentAt == null || data.waSentAt is timestamp);
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Match Blocks
+    // -------------------------------------------------------------------------
+
+    // Startup connection health check
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admin registry
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (
+        (isVerifiedUser() && request.auth.uid == adminUid) || isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
+    }
+
+    // Non-PII public DANA QR config managed strictly by admin
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create: if isAdmin() &&
+        isValidId(configId) &&
+        isValidTopupConfig(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(configId) &&
+        isValidTopupConfig(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'danaQrContent',
+          'danaQrImageUrl',
+          'danaAccountName',
+          'danaNumber',
+          'packagePriceLabel',
+          'adminWhatsapp',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Per-user demo timer & permanent unlock state
+    match /userEntitlements/{userId} {
+      allow get: if isValidId(userId) && (
+        (isVerifiedUser() && request.auth.uid == userId) || isAdmin()
+      );
+      allow list: if (isVerifiedUser() && existing().uid == request.auth.uid) || isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserEntitlement(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            request.auth.uid == userId &&
+            incoming().uid == request.auth.uid &&
+            (
+              (
+                incoming().unlockedPermanent == false &&
+                incoming().redeemedCode == '' &&
+                (!('unlockedAt' in incoming()) || incoming().unlockedAt == null)
+              ) ||
+              (
+                incoming().unlockedPermanent == true &&
+                incoming().unlockedAt == request.time &&
+                isValidCodeId(incoming().redeemedCode) &&
+                exists(/databases/$(database)/documents/unlockCodes/$(incoming().redeemedCode)) &&
+                get(/databases/$(database)/documents/unlockCodes/$(incoming().redeemedCode)).data.status == 'unused' &&
+                getAfter(/databases/$(database)/documents/unlockCodes/$(incoming().redeemedCode)).data.status == 'used' &&
+                getAfter(/databases/$(database)/documents/unlockCodes/$(incoming().redeemedCode)).data.usedByUid == request.auth.uid
+              )
+            )
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserEntitlement(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          // Action 1: Monotonic demo timer sync
+          (
+            request.auth.uid == userId &&
+            incoming().demoSecondsUsed >= existing().demoSecondsUsed &&
+            incoming().demoSecondsUsed <= 600 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'demoSecondsUsed',
+              'displayName',
+              'email',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Atomic permanent unlock via single-use code redemption
+          (
+            request.auth.uid == userId &&
+            existing().unlockedPermanent == false &&
+            incoming().unlockedPermanent == true &&
+            incoming().unlockedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'unlockedPermanent',
+              'redeemedCode',
+              'unlockedAt',
+              'updatedAt',
+              'displayName',
+              'email'
+            ]) &&
+            isValidCodeId(incoming().redeemedCode) &&
+            exists(/databases/$(database)/documents/unlockCodes/$(incoming().redeemedCode)) &&
+            get(/databases/$(database)/documents/unlockCodes/$(incoming().redeemedCode)).data.status == 'unused' &&
+            getAfter(/databases/$(database)/documents/unlockCodes/$(incoming().redeemedCode)).data.status == 'used' &&
+            getAfter(/databases/$(database)/documents/unlockCodes/$(incoming().redeemedCode)).data.usedByUid == request.auth.uid
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Unlimited random single-use unlock codes (zero PII stored here)
+    match /unlockCodes/{codeId} {
+      allow get: if isValidCodeId(codeId) && isVerifiedUser();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidCodeId(codeId) &&
+        isValidUnlockCode(incoming()) &&
+        incoming().code == codeId &&
+        incoming().status == 'unused' &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().usedByUid == '' &&
+        (!('usedAt' in incoming()) || incoming().usedAt == null);
+
+      allow update: if isVerifiedUser() &&
+        isValidCodeId(codeId) &&
+        isValidUnlockCode(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          // Action: Terminal redemption 'unused' -> 'used' bound atomically to userEntitlements
+          (
+            existing().status == 'unused' &&
+            incoming().status == 'used' &&
+            incoming().usedByUid == request.auth.uid &&
+            incoming().usedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'usedByUid',
+              'usedAt'
+            ]) &&
+            existsAfter(/databases/$(database)/documents/userEntitlements/$(request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/userEntitlements/$(request.auth.uid)).data.unlockedPermanent == true &&
+            getAfter(/databases/$(database)/documents/userEntitlements/$(request.auth.uid)).data.redeemedCode == codeId
+          )
+        );
+
+      allow delete: if isAdmin() && isValidCodeId(codeId);
+    }
+
+    // Top-up payment confirmation & redemption audit reports
+    match /topupReports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        (isVerifiedUser() && existing().uid == request.auth.uid) || isAdmin()
+      );
+      allow list: if (isVerifiedUser() && existing().uid == request.auth.uid) || isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidTopupReport(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().uid == request.auth.uid &&
+            incoming().userEmail == request.auth.token.email &&
+            incoming().adminNote == '' &&
+            (
+              (
+                incoming().paymentMethod == 'DANA_QR' &&
+                incoming().status == 'pending' &&
+                incoming().issuedCode == ''
+              ) ||
+              (
+                incoming().paymentMethod == 'KODE_LANGSUNG' &&
+                incoming().status == 'redeemed' &&
+                isValidCodeId(incoming().issuedCode) &&
+                exists(/databases/$(database)/documents/unlockCodes/$(incoming().issuedCode)) &&
+                incoming().amountRp == get(/databases/$(database)/documents/unlockCodes/$(incoming().issuedCode)).data.amountRp &&
+                existsAfter(/databases/$(database)/documents/userEntitlements/$(request.auth.uid)) &&
+                getAfter(/databases/$(database)/documents/userEntitlements/$(request.auth.uid)).data.unlockedPermanent == true &&
+                getAfter(/databases/$(database)/documents/userEntitlements/$(request.auth.uid)).data.redeemedCode == incoming().issuedCode
+              )
+            )
+          )
+        );
+
+      allow update: if isValidId(reportId) &&
+        isValidTopupReport(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().userEmail == existing().userEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'issuedCode',
+              'adminNote',
+              'amountRp',
+              'waSentAt',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            isVerifiedUser() &&
+            existing().uid == request.auth.uid &&
+            existing().paymentMethod == 'DANA_QR' &&
+            existing().status == 'approved' &&
+            incoming().status == 'redeemed' &&
+            incoming().issuedCode == existing().issuedCode &&
+            isValidCodeId(existing().issuedCode) &&
+            getAfter(/databases/$(database)/documents/unlockCodes/$(existing().issuedCode)).data.status == 'used' &&
+            getAfter(/databases/$(database)/documents/unlockCodes/$(existing().issuedCode)).data.usedByUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/userEntitlements/$(request.auth.uid)).data.unlockedPermanent == true &&
+            getAfter(/databases/$(database)/documents/userEntitlements/$(request.auth.uid)).data.redeemedCode == existing().issuedCode &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+  }
+}

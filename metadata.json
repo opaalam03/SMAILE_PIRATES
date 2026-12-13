@@ -1,0 +1,8 @@
+{
+  "name": "SMILE – Smart Media Interaktif Layar Edukasi",
+  "description": "Game edukasi interaktif bertema petualangan bajak laut bersama Kapten Daeng Opa untuk murid SD kelas 1 sampai 6. Mendukung mode 1 pemain dan 2 pemain layar terbagi untuk papan interaktif.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
